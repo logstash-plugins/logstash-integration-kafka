@@ -7,6 +7,7 @@ require "logstash/json"
 require 'logstash-integration-kafka_jars.rb'
 require 'logstash/plugin_mixins/kafka/common'
 require 'logstash/plugin_mixins/kafka/avro_schema_registry'
+require 'logstash/plugin_mixins/kafka/amqp_value_decoder'
 require 'logstash/plugin_mixins/deprecation_logger_support'
 
 # This input will read events from a Kafka topic. It uses the 0.10 version of
@@ -314,6 +315,23 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
 
   config :decorate_events, :validate => %w(none basic extended false true), :default => "none"
 
+  # How header values are read when `decorate_events` is `extended`.
+  #   `utf8`: the value is kept as a string when its bytes are valid UTF-8, otherwise the header is skipped
+  #   `amqp`: the value is first decoded as a single AMQP 1.0 primitive, the encoding Azure Event Hubs uses for
+  #           the application properties of events sent over AMQP; values that are not one fall back to `utf8`
+  config :headers_encoding, :validate => %w(utf8 amqp), :default => "utf8"
+
+  # How a .NET `TimeSpan` header value is returned when `headers_encoding` is `amqp`.
+  #   `text`: the .NET constant format `[-][d.]hh:mm:ss[.fffffff]`, for example `1.02:03:04.5000000`
+  #   `long`: the whole number of seconds; a fraction of a second is removed
+  #   `float`: the number of seconds, with the fraction of a second
+  config :headers_timespan_format, :validate => %w(text long float), :default => "float"
+
+  # Azure Event Hubs always delivers the properties with these names as plain UTF-8 strings,
+  # so `headers_encoding => amqp` does not decode them.
+  # See https://github.com/Azure/azure-event-hubs-for-kafka/blob/master/tutorials/interop/README.md#event-user-properties
+  EVENT_HUBS_TEXT_HEADERS = %w[message-id user-id to reply-to content-type content-encoding creation-time].freeze
+
   attr_reader :metadata_mode
 
   # @overload based on schema registry change the codec default
@@ -491,10 +509,14 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
       record.headers
             .select{|h| header_with_value(h) }
             .each do |header|
-        s = String.from_java_bytes(header.value)
-        s.force_encoding(Encoding::UTF_8)
+        bytes = String.from_java_bytes(header.value)
+        if decode_amqp_header?(header.key) && (decoded = LogStash::PluginMixins::Kafka::AmqpValueDecoder.decode(bytes, @headers_timespan_format))
+          set_header(event, header.key, decoded.first)
+          next
+        end
+        s = bytes.force_encoding(Encoding::UTF_8)
         if s.valid_encoding?
-          event.set("[@metadata][kafka][headers][" + header.key + "]", s)
+          set_header(event, header.key, s)
         end
       end
     end
@@ -649,6 +671,18 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
 
   def header_with_value(header)
     !header.nil? && !header.value.nil? && !header.key.nil?
+  end
+
+  def decode_amqp_header?(key)
+    @headers_encoding == "amqp" && !EVENT_HUBS_TEXT_HEADERS.include?(key)
+  end
+
+  # A key that is not a valid field reference, for example `tenant[0]`, makes `event.set` raise an error.
+  # The consumer thread has no rescue for it, so the header is skipped instead.
+  def set_header(event, key, value)
+    event.set("[@metadata][kafka][headers][" + key + "]", value)
+  rescue => e
+    logger.debug("Skipping a header that cannot be added to the event metadata", :key => key, :exception => e.message)
   end
 
   def validate_share_group_config!
