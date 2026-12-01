@@ -208,6 +208,7 @@ See the https://kafka.apache.org/{kafka_client_doc}/documentation for more detai
 | <<plugins-{type}s-{plugin}-group_instance_id>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-group_protocol>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-headers_encoding>> |<<string,string>>|No
+| <<plugins-{type}s-{plugin}-headers_timespan_format>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-heartbeat_interval_ms>> |<<number,number>>|No
 | <<plugins-{type}s-{plugin}-isolation_level>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-jaas_path>> |a valid filesystem path|No
@@ -608,8 +609,8 @@ Event Hubs delivers the application properties of those events as headers holdin
 type constructor included, so with `utf8` string, timestamp and UUID properties are skipped and numbers arrive as unreadable strings.
 With `amqp` they keep their type: integers and floating point numbers become numbers, booleans become booleans,
 strings, symbols, UUIDs and characters become strings, timestamps become Logstash timestamps, and binary values are kept when they are valid UTF-8.
-The .NET types `DateTimeOffset`, `TimeSpan` and `Uri`, which the Azure SDK sends as described values, become a Logstash timestamp,
-a number of seconds and a string.
+The .NET types `DateTimeOffset` and `Uri`, which the Azure SDK sends as described values, become a Logstash timestamp and a string.
+A .NET `TimeSpan` becomes a number of seconds, or the format that <<plugins-{type}s-{plugin}-headers_timespan_format>> selects.
 Other described values, composite (list, map, array) values and decimal values are not decoded.
 
 Event Hubs always delivers the properties `message-id`, `user-id`, `to`, `reply-to`, `content-type`, `content-encoding` and `creation-time`
@@ -619,6 +620,22 @@ NOTE: Any other header that holds plain bytes, for example one written by a Kafk
 For example the one-byte string `@` is the AMQP `null`, and the two bytes `T2` are the AMQP `smallint` 50.
 Only use `amqp` for topics whose headers come from AMQP producers.
 
+[id="plugins-{type}s-{plugin}-headers_timespan_format"]
+===== `headers_timespan_format`
+
+  * Value type is <<string,string>>
+  * Accepted values are:
+    - `text`: the .NET constant format `[-][d.]hh:mm:ss[.fffffff]`
+    - `long`: the whole number of seconds; a fraction of a second is removed
+    - `float`: the number of seconds, with the fraction of a second
+  * Default value is `float`
+
+How a .NET `TimeSpan` header value is added to `[@metadata][kafka][headers]` when <<plugins-{type}s-{plugin}-headers_encoding>> is `amqp`.
+The Azure SDK for .NET sends a `TimeSpan` application property as a number of ticks of 100 nanoseconds.
+
+For example, a `TimeSpan` of 1 day, 2 hours, 3 minutes and 4.5 seconds becomes `1.02:03:04.5000000` with `text`,
+`93784` with `long` and `93784.5` with `float`.
+With `text`, the days and the fraction of a second are present only when they are not zero, so one hour is `01:00:00`.
 
 [id="plugins-{type}s-{plugin}-heartbeat_interval_ms"]
 ===== `heartbeat_interval_ms`

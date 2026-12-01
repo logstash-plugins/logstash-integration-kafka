@@ -4,8 +4,8 @@ require "logstash/plugin_mixins/kafka/amqp_value_decoder"
 
 describe LogStash::PluginMixins::Kafka::AmqpValueDecoder do
   # Byte sequences produced by the Apache Qpid Proton-J AMQP encoder
-  def decode(hex)
-    described_class.decode([hex].pack('H*'))
+  def decode(hex, *timespan_format)
+    described_class.decode([hex].pack('H*'), *timespan_format)
   end
 
   {
@@ -100,13 +100,50 @@ describe LogStash::PluginMixins::Kafka::AmqpValueDecoder do
       expect(value.to_iso8601).to eq('1969-12-31T23:59:59.000Z')
     end
 
-    it "decodes a TimeSpan as a number of seconds" do
+    it "decodes a TimeSpan as a number of seconds by default" do
       expect(decode(described.('com.microsoft:timespan', long.(36_000_000_000)))).to eq([3600.0])
       expect(decode(described.('com.microsoft:timespan', long.(-15_000_000)))).to eq([-1.5])
     end
 
     it "decodes a TimeSpan that is sent as a smalllong" do
       expect(decode(described.('com.microsoft:timespan', '5532'))).to eq([5.0e-06]) # 50 ticks
+    end
+
+    context "and a TimeSpan format" do
+      {
+        'zero'                => [0, '00:00:00', 0, 0.0],
+        'one hour'            => [36_000_000_000, '01:00:00', 3600, 3600.0],
+        'days and a fraction' => [937_845_000_000, '1.02:03:04.5000000', 93784, 93784.5],
+        'a negative value'    => [-15_000_000, '-00:00:01.5000000', -1, -1.5],
+        'one tick'            => [1, '00:00:00.0000001', 0, 1.0e-07],
+      }.each do |description, (ticks, text, seconds, seconds_with_fraction)|
+        it "decodes #{description} as text, long and float" do
+          hex = described.('com.microsoft:timespan', long.(ticks))
+          expect(decode(hex, 'text')).to eq([text])
+          expect(decode(hex, 'long')).to eq([seconds])
+          expect(decode(hex, 'long').first).to be_a(Integer)
+          expect(decode(hex, 'float')).to eq([seconds_with_fraction])
+          expect(decode(hex, 'float').first).to be_a(Float)
+        end
+      end
+
+      it "decodes the largest and the smallest TimeSpan" do
+        largest = described.('com.microsoft:timespan', long.(2**63 - 1))
+        smallest = described.('com.microsoft:timespan', long.(-2**63))
+        expect(decode(largest, 'text')).to eq(['10675199.02:48:05.4775807'])
+        expect(decode(smallest, 'text')).to eq(['-10675199.02:48:05.4775808'])
+        expect(decode(largest, 'long')).to eq([922_337_203_685])
+        expect(decode(smallest, 'long')).to eq([-922_337_203_685])
+      end
+
+      it "returns the text as UTF-8" do
+        expect(decode(described.('com.microsoft:timespan', long.(36_000_000_000)), 'text').first.encoding).to eq(Encoding::UTF_8)
+      end
+
+      it "does not change the other values" do
+        expect(decode('5402', 'text')).to eq([2])
+        expect(decode(described.('com.microsoft:uri', str8.('https://example.com/a')), 'long')).to eq(['https://example.com/a'])
+      end
     end
 
     it "decodes a Uri as a string" do

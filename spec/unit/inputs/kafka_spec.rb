@@ -560,6 +560,30 @@ describe LogStash::Inputs::Kafka do
             expect(event.get("[@metadata][kafka][headers]")).to eq('message-id' => 'abc', 'to' => 'US', 'other' => 83)
           end
         end
+
+        context "and a .NET TimeSpan" do
+          # The described type com.microsoft:timespan with a long: the ticks of 1 day, 2 hours, 3 minutes and 4.5 seconds
+          let(:headers) do
+            hex = '00a316' + 'com.microsoft:timespan'.unpack1('H*') + '81' + [937_845_000_000].pack('q>').unpack1('H*')
+            [double(:key => 'elapsed', :value => [hex].pack('H*').to_java_bytes)]
+          end
+
+          { 'text' => '1.02:03:04.5000000', 'long' => 93784, 'float' => 93784.5 }.each do |format, expected|
+            it "adds #{expected.inspect} with headers_timespan_format => #{format}" do
+              config['headers_timespan_format'] = format
+              subject.register
+              subject.maybe_set_metadata(event, record)
+              expect(event.get("[@metadata][kafka][headers][elapsed]")).to eq(expected)
+              expect(event.get("[@metadata][kafka][headers][elapsed]")).to be_a(expected.class)
+            end
+          end
+
+          it "adds the number of seconds as a float by default" do
+            subject.register
+            subject.maybe_set_metadata(event, record)
+            expect(event.get("[@metadata][kafka][headers][elapsed]")).to eq(93784.5)
+          end
+        end
       end
 
       context "with header keys that are not valid field references" do
@@ -584,6 +608,11 @@ describe LogStash::Inputs::Kafka do
 
       it "rejects unknown values" do
         config['headers_encoding'] = 'base64'
+        expect { subject.register }.to raise_error LogStash::ConfigurationError
+      end
+
+      it "rejects unknown headers_timespan_format values" do
+        config['headers_timespan_format'] = 'ticks'
         expect { subject.register }.to raise_error LogStash::ConfigurationError
       end
     end

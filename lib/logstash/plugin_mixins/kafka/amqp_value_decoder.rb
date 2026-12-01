@@ -51,12 +51,13 @@ module LogStash module PluginMixins module Kafka
 
     # Returns [value] when bytes are exactly one supported AMQP value, nil otherwise
     # (composite and decimal types, other described types, trailing bytes, truncated values, invalid UTF-8).
-    def decode(bytes)
+    # timespan_format selects how a .NET TimeSpan is returned: 'text', 'long' or 'float'.
+    def decode(bytes, timespan_format = 'float')
       bytes = bytes.b
       return nil if bytes.empty?
       code = bytes.getbyte(0)
       payload = bytes.byteslice(1, bytes.bytesize - 1)
-      code == 0x00 ? decode_described(payload) : decode_primitive(code, payload)
+      code == 0x00 ? decode_described(payload, timespan_format) : decode_primitive(code, payload)
     end
 
     def decode_primitive(code, payload)
@@ -97,7 +98,7 @@ module LogStash module PluginMixins module Kafka
     end
 
     # A described value is a descriptor followed by a value. The payload starts after the 0x00 constructor.
-    def decode_described(payload)
+    def decode_described(payload, timespan_format)
       code = payload.getbyte(0)
       return nil unless code == 0xa3 || code == 0xb3 # the descriptor must be a symbol
       prefix, directive = VARIABLE_WIDTH[code]
@@ -118,10 +119,32 @@ module LogStash module PluginMixins module Kafka
         unix_ticks = value - UNIX_EPOCH_TICKS
         [LogStash::Timestamp.at(unix_ticks / TICKS_PER_SECOND, (unix_ticks % TICKS_PER_SECOND) / 10)]
       when TIMESPAN
-        value.is_a?(Integer) ? [value.fdiv(TICKS_PER_SECOND)] : nil
+        value.is_a?(Integer) ? [timespan(value, timespan_format)] : nil
       when URI
         value.is_a?(String) ? [value] : nil
       end
+    end
+
+    # A .NET TimeSpan, which is a number of ticks, in the requested format.
+    def timespan(ticks, timespan_format)
+      case timespan_format
+      when 'text' then timespan_text(ticks)
+      when 'long' then (ticks.abs / TICKS_PER_SECOND) * (ticks <=> 0) # whole seconds, the fraction is removed
+      else ticks.fdiv(TICKS_PER_SECOND)
+      end
+    end
+
+    # The .NET constant ("c") format of a TimeSpan: [-][d.]hh:mm:ss[.fffffff]
+    def timespan_text(ticks)
+      seconds, fraction = ticks.abs.divmod(TICKS_PER_SECOND)
+      minutes, seconds = seconds.divmod(60)
+      hours, minutes = minutes.divmod(60)
+      days, hours = hours.divmod(24)
+      text = ticks < 0 ? '-' : ''
+      text += "#{days}." if days > 0
+      text += format('%02d:%02d:%02d', hours, minutes, seconds)
+      text += format('.%07d', fraction) if fraction > 0
+      text
     end
   end
 end end end

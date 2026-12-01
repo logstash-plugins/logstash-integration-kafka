@@ -321,6 +321,12 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
   #           the application properties of events sent over AMQP; values that are not one fall back to `utf8`
   config :headers_encoding, :validate => %w(utf8 amqp), :default => "utf8"
 
+  # How a .NET `TimeSpan` header value is returned when `headers_encoding` is `amqp`.
+  #   `text`: the .NET constant format `[-][d.]hh:mm:ss[.fffffff]`, for example `1.02:03:04.5000000`
+  #   `long`: the whole number of seconds; a fraction of a second is removed
+  #   `float`: the number of seconds, with the fraction of a second
+  config :headers_timespan_format, :validate => %w(text long float), :default => "float"
+
   # Azure Event Hubs always delivers the properties with these names as plain UTF-8 strings,
   # so `headers_encoding => amqp` does not decode them.
   # See https://github.com/Azure/azure-event-hubs-for-kafka/blob/master/tutorials/interop/README.md#event-user-properties
@@ -504,7 +510,7 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
             .select{|h| header_with_value(h) }
             .each do |header|
         bytes = String.from_java_bytes(header.value)
-        if decode_amqp_header?(header.key) && (decoded = LogStash::PluginMixins::Kafka::AmqpValueDecoder.decode(bytes))
+        if decode_amqp_header?(header.key) && (decoded = LogStash::PluginMixins::Kafka::AmqpValueDecoder.decode(bytes, @headers_timespan_format))
           set_header(event, header.key, decoded.first)
           next
         end
