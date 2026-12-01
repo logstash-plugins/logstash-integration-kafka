@@ -1,3 +1,9 @@
+## 12.3.0
+  - Upgrade kafka-clients to 4.3.2 and add settings for SASL/OAUTHBEARER authentication with a client assertion [#285](https://github.com/logstash-plugins/logstash-integration-kafka/pull/285)
+    - Add `sasl_oauthbearer_*` settings to the Kafka input and output plugins. They cover the client secret, the scope, and the JWT retriever class
+    - Add `sasl_oauthbearer_assertion_*` settings. The client can send a pre-generated assertion file, or an assertion that it signs with a private key
+    - Set `sasl.oauthbearer.jwt.validator.class` to `ClientJwtValidator` when `sasl_mechanism` is `OAUTHBEARER`. This fixes the `NoClassDefFoundError` for `org.jose4j` at login
+
 ## 12.2.3
   - Upgrade guava dependency to 33.8.0-jre [#297](https://github.com/logstash-plugins/logstash-integration-kafka/pull/297)
 
