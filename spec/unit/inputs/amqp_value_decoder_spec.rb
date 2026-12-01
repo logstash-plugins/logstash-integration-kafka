@@ -13,10 +13,17 @@ describe LogStash::PluginMixins::Kafka::AmqpValueDecoder do
     'true'       => ['41', true],
     'false'      => ['42', false],
     'boolean'    => ['5601', true],
+    'boolean false' => ['5600', false],
     'uint0'      => ['43', 0],
+    'ulong0'     => ['44', 0],
     'ubyte'      => ['50c8', 200],
+    'byte'       => ['51fb', -5],
+    'smalluint'  => ['52c8', 200],
+    'smallulong' => ['53c8', 200],
     'smallint'   => ['5402', 2],
     'negative smallint' => ['54fb', -5],
+    'ushort'     => ['60ffff', 65535],
+    'uint'       => ['70ffffffff', 4294967295],
     'int'        => ['7100011170', 70000],
     'smalllong'  => ['552a', 42],
     'long'       => ['81000000012a05f200', 5000000000],
@@ -36,14 +43,20 @@ describe LogStash::PluginMixins::Kafka::AmqpValueDecoder do
     end
   end
 
-  it "decodes str32" do
-    expect(decode('b10000012c' + '78' * 300)).to eq(['x' * 300])
+  { 'str32' => 'b1', 'sym32' => 'b3', 'vbin32' => 'b0' }.each do |type, constructor|
+    it "decodes #{type}" do
+      expect(decode(constructor + '0000012c' + '78' * 300)).to eq(['x' * 300])
+    end
   end
 
   it "decodes timestamp as a LogStash::Timestamp" do
     value = decode('83000001a0ed093a7b').first
     expect(value).to be_a(LogStash::Timestamp)
     expect(value.to_iso8601).to eq('2026-09-29T12:00:00.123Z')
+  end
+
+  it "decodes a timestamp before 1970" do
+    expect(decode('83ffffffffffffffff').first.to_iso8601).to eq('1969-12-31T23:59:59.999Z')
   end
 
   it "returns decoded strings as UTF-8" do
@@ -63,6 +76,58 @@ describe LogStash::PluginMixins::Kafka::AmqpValueDecoder do
   }.each do |description, hex|
     it "returns nil for #{description}" do
       expect(decode(hex)).to be_nil
+    end
+  end
+
+  # The Azure SDK for .NET sends DateTimeOffset, TimeSpan and Uri properties as described values:
+  # the 0x00 constructor, a symbol descriptor, then the value.
+  context "with a described value" do
+    described = lambda do |descriptor, value_hex|
+      '00a3' + format('%02x', descriptor.bytesize) + descriptor.unpack1('H*') + value_hex
+    end
+    long = lambda { |value| '81' + [value].pack('q>').unpack1('H*') }
+    str8 = lambda { |text| 'a1' + format('%02x', text.bytesize) + text.unpack1('H*') }
+
+    it "decodes a DateTimeOffset as a LogStash::Timestamp" do
+      # 2026-09-29T12:00:00.123Z, in ticks of 100 nanoseconds since 0001-01-01T00:00:00Z
+      value = decode(described.('com.microsoft:datetime-offset', long.(639_262_800_001_230_000))).first
+      expect(value).to be_a(LogStash::Timestamp)
+      expect(value.to_iso8601).to eq('2026-09-29T12:00:00.123Z')
+    end
+
+    it "decodes a DateTimeOffset before 1970" do
+      value = decode(described.('com.microsoft:datetime-offset', long.(621_355_967_990_000_000))).first
+      expect(value.to_iso8601).to eq('1969-12-31T23:59:59.000Z')
+    end
+
+    it "decodes a TimeSpan as a number of seconds" do
+      expect(decode(described.('com.microsoft:timespan', long.(36_000_000_000)))).to eq([3600.0])
+      expect(decode(described.('com.microsoft:timespan', long.(-15_000_000)))).to eq([-1.5])
+    end
+
+    it "decodes a TimeSpan that is sent as a smalllong" do
+      expect(decode(described.('com.microsoft:timespan', '5532'))).to eq([5.0e-06]) # 50 ticks
+    end
+
+    it "decodes a Uri as a string" do
+      expect(decode(described.('com.microsoft:uri', str8.('https://example.com/a')))).to eq(['https://example.com/a'])
+    end
+
+    {
+      'another descriptor'                      => described.('com.example:custom', '5402'),
+      'a DateTimeOffset that is not an integer' => described.('com.microsoft:datetime-offset', str8.('a')),
+      'a TimeSpan that is not an integer'       => described.('com.microsoft:timespan', str8.('a')),
+      'a Uri that is not a string'              => described.('com.microsoft:uri', '5402'),
+      'a described value in a described value'  => described.('com.microsoft:uri', described.('com.microsoft:uri', str8.('a'))),
+      'a descriptor without a value'            => described.('com.microsoft:uri', ''),
+      'a value with trailing bytes'             => described.('com.microsoft:uri', str8.('a') + '00'),
+      'a descriptor that is not a symbol'       => '00' + '5377' + '5402',
+      'a truncated descriptor'                  => '00a31d636f6d',
+      'only the constructor'                    => '00',
+    }.each do |description, hex|
+      it "returns nil for #{description}" do
+        expect(decode(hex)).to be_nil
+      end
     end
   end
 end

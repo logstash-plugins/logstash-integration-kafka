@@ -321,6 +321,11 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
   #           the application properties of events sent over AMQP; values that are not one fall back to `utf8`
   config :headers_encoding, :validate => %w(utf8 amqp), :default => "utf8"
 
+  # Azure Event Hubs always delivers the properties with these names as plain UTF-8 strings,
+  # so `headers_encoding => amqp` does not decode them.
+  # See https://github.com/Azure/azure-event-hubs-for-kafka/blob/master/tutorials/interop/README.md#event-user-properties
+  EVENT_HUBS_TEXT_HEADERS = %w[message-id user-id to reply-to content-type content-encoding creation-time].freeze
+
   attr_reader :metadata_mode
 
   # @overload based on schema registry change the codec default
@@ -499,13 +504,13 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
             .select{|h| header_with_value(h) }
             .each do |header|
         bytes = String.from_java_bytes(header.value)
-        if @headers_encoding == "amqp" && (decoded = LogStash::PluginMixins::Kafka::AmqpValueDecoder.decode(bytes))
-          event.set("[@metadata][kafka][headers][" + header.key + "]", decoded.first)
+        if decode_amqp_header?(header.key) && (decoded = LogStash::PluginMixins::Kafka::AmqpValueDecoder.decode(bytes))
+          set_header(event, header.key, decoded.first)
           next
         end
         s = bytes.force_encoding(Encoding::UTF_8)
         if s.valid_encoding?
-          event.set("[@metadata][kafka][headers][" + header.key + "]", s)
+          set_header(event, header.key, s)
         end
       end
     end
@@ -660,6 +665,18 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
 
   def header_with_value(header)
     !header.nil? && !header.value.nil? && !header.key.nil?
+  end
+
+  def decode_amqp_header?(key)
+    @headers_encoding == "amqp" && !EVENT_HUBS_TEXT_HEADERS.include?(key)
+  end
+
+  # A key that is not a valid field reference, for example `tenant[0]`, makes `event.set` raise an error.
+  # The consumer thread has no rescue for it, so the header is skipped instead.
+  def set_header(event, key, value)
+    event.set("[@metadata][kafka][headers][" + key + "]", value)
+  rescue => e
+    logger.debug("Skipping a header that cannot be added to the event metadata", :key => key, :exception => e.message)
   end
 
   def validate_share_group_config!

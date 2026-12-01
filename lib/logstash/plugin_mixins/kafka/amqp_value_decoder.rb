@@ -40,16 +40,26 @@ module LogStash module PluginMixins module Kafka
       0xb3 => [4, 'N'], # sym32
     }.freeze
 
+    # The Azure SDK for .NET sends these property types as described values: a symbol descriptor, then a primitive.
+    DATETIME_OFFSET = 'com.microsoft:datetime-offset'.freeze # DateTimeOffset, as UTC ticks since 0001-01-01T00:00:00Z
+    TIMESPAN = 'com.microsoft:timespan'.freeze               # TimeSpan, as ticks
+    URI = 'com.microsoft:uri'.freeze                         # Uri, as a string
+    TICKS_PER_SECOND = 10_000_000                            # one tick is 100 nanoseconds
+    UNIX_EPOCH_TICKS = 621_355_968_000_000_000               # the ticks of 1970-01-01T00:00:00Z
+
     module_function
 
-    # Returns [value] when bytes are exactly one supported AMQP primitive, nil otherwise
-    # (composite and decimal types, trailing bytes, truncated values, invalid UTF-8).
+    # Returns [value] when bytes are exactly one supported AMQP value, nil otherwise
+    # (composite and decimal types, other described types, trailing bytes, truncated values, invalid UTF-8).
     def decode(bytes)
       bytes = bytes.b
       return nil if bytes.empty?
       code = bytes.getbyte(0)
       payload = bytes.byteslice(1, bytes.bytesize - 1)
+      code == 0x00 ? decode_described(payload) : decode_primitive(code, payload)
+    end
 
+    def decode_primitive(code, payload)
       if CONSTANTS.key?(code)
         return payload.empty? ? [CONSTANTS[code]] : nil
       end
@@ -84,6 +94,34 @@ module LogStash module PluginMixins module Kafka
       end
 
       nil
+    end
+
+    # A described value is a descriptor followed by a value. The payload starts after the 0x00 constructor.
+    def decode_described(payload)
+      code = payload.getbyte(0)
+      return nil unless code == 0xa3 || code == 0xb3 # the descriptor must be a symbol
+      prefix, directive = VARIABLE_WIDTH[code]
+      return nil if payload.bytesize < 1 + prefix
+      length = payload.byteslice(1, prefix).unpack1(directive)
+      value_offset = 1 + prefix + length
+      return nil if payload.bytesize <= value_offset
+      descriptor = payload.byteslice(1 + prefix, length)
+      value_code = payload.getbyte(value_offset)
+      return nil if value_code == 0x00 # a described value in a described value is not supported
+      value = decode_primitive(value_code, payload.byteslice(value_offset + 1, payload.bytesize))
+      return nil if value.nil?
+      value = value.first
+
+      case descriptor
+      when DATETIME_OFFSET
+        return nil unless value.is_a?(Integer)
+        unix_ticks = value - UNIX_EPOCH_TICKS
+        [LogStash::Timestamp.at(unix_ticks / TICKS_PER_SECOND, (unix_ticks % TICKS_PER_SECOND) / 10)]
+      when TIMESPAN
+        value.is_a?(Integer) ? [value.fdiv(TICKS_PER_SECOND)] : nil
+      when URI
+        value.is_a?(String) ? [value] : nil
+      end
     end
   end
 end end end

@@ -544,6 +544,42 @@ describe LogStash::Inputs::Kafka do
           expect(event.get("[@metadata][kafka][headers][name]")).to eq('John')
           expect(event.include?("[@metadata][kafka][headers][raw]")).to be false
         end
+
+        context "and properties that Event Hubs delivers as plain strings" do
+          let(:headers) do
+            {
+              'message-id' => '616263', # plain UTF-8 "abc", which is also the AMQP short 25187
+              'to' => '5553',           # plain UTF-8 "US", which is also the AMQP smalllong 83
+              'other' => '5553',
+            }.map { |key, hex| double(:key => key, :value => [hex].pack('H*').to_java_bytes) }
+          end
+
+          it "keeps them as strings" do
+            subject.register
+            subject.maybe_set_metadata(event, record)
+            expect(event.get("[@metadata][kafka][headers]")).to eq('message-id' => 'abc', 'to' => 'US', 'other' => 83)
+          end
+        end
+      end
+
+      context "with header keys that are not valid field references" do
+        let(:headers) do
+          {
+            'tenant[0]' => 'a104496e666f', # str8 "Info"
+            'name[0]' => '4a6f686e',       # plain UTF-8 "John"
+            '' => '4a6f686e',
+            'name' => '4a6f686e',
+          }.map { |key, hex| double(:key => key, :value => [hex].pack('H*').to_java_bytes) }
+        end
+
+        %w(utf8 amqp).each do |headers_encoding|
+          it "skips them and keeps the other headers with #{headers_encoding}" do
+            config['headers_encoding'] = headers_encoding
+            subject.register
+            expect { subject.maybe_set_metadata(event, record) }.not_to raise_error
+            expect(event.get("[@metadata][kafka][headers]")).to eq('name' => 'John')
+          end
+        end
       end
 
       it "rejects unknown values" do
