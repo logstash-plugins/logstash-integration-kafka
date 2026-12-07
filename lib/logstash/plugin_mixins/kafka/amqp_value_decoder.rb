@@ -116,8 +116,8 @@ module LogStash module PluginMixins module Kafka
       case descriptor
       when DATETIME_OFFSET
         return nil unless value.is_a?(Integer)
-        unix_ticks = value - UNIX_EPOCH_TICKS
-        [LogStash::Timestamp.at(unix_ticks / TICKS_PER_SECOND, (unix_ticks % TICKS_PER_SECOND) / 10)]
+        # a Rational number of seconds keeps the 100-nanosecond resolution of a tick
+        [LogStash::Timestamp.at(Rational(value - UNIX_EPOCH_TICKS, TICKS_PER_SECOND))]
       when TIMESPAN
         value.is_a?(Integer) ? [timespan(value, timespan_format)] : nil
       when URI

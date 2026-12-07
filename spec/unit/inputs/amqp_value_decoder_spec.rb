@@ -100,6 +100,17 @@ describe LogStash::PluginMixins::Kafka::AmqpValueDecoder do
       expect(value.to_iso8601).to eq('1969-12-31T23:59:59.000Z')
     end
 
+    it "keeps the 100-nanosecond resolution of a DateTimeOffset" do
+      {
+        639_262_800_001_234_567 => '2026-09-29T12:00:00.123456700Z',
+        621_355_968_000_000_001 => '1970-01-01T00:00:00.000000100Z', # one tick after 1970
+        621_355_967_999_999_999 => '1969-12-31T23:59:59.999999900Z', # one tick before 1970
+      }.each do |ticks, expected|
+        value = decode(described.('com.microsoft:datetime-offset', long.(ticks))).first
+        expect(value.to_iso8601).to eq(expected)
+      end
+    end
+
     it "decodes a TimeSpan as a number of seconds by default" do
       expect(decode(described.('com.microsoft:timespan', long.(36_000_000_000)))).to eq([3600.0])
       expect(decode(described.('com.microsoft:timespan', long.(-15_000_000)))).to eq([-1.5])
