@@ -1,3 +1,6 @@
+## 11.8.17
+  - Update Jackson to 2.21.9 [#304](https://github.com/logstash-plugins/logstash-integration-kafka/pull/304)
+
 ## 11.8.16
   - Upgrade guava dependency to 33.8.0-jre [#298](https://github.com/logstash-plugins/logstash-integration-kafka/pull/298)
 
