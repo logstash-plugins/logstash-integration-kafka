@@ -315,6 +315,7 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
   config :decorate_events, :validate => %w(none basic extended false true), :default => "none"
 
   attr_reader :metadata_mode
+  attr_reader :decorate_events_level
 
   # @overload based on schema registry change the codec default
   def initialize(params = {})
@@ -347,6 +348,7 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
   def register
     @runner_threads = []
     @metadata_mode = extract_metadata_level(@decorate_events)
+    @decorate_events_level = extract_decorate_events_level(@decorate_events)
     reassign_dns_lookup
     @pattern ||= java.util.regex.Pattern.compile(@topics_pattern) unless @topics_pattern.nil?
 
@@ -449,6 +451,27 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
     end
   end
 
+  def decorate(event, record = nil)
+    super(event)
+    return nil if record.nil? || decorate_events_level.nil?
+
+    if decorate_events_level.include?(:headers)
+      for header in record.headers do
+        event.set("[@metadata][kafka][headers]["+header.key+"]", header.value.to_s)
+      end
+    end
+
+    if decorate_events_level.include?(:properties)
+      event.set("[@metadata][kafka][topic]", record.topic)
+      event.set("[@metadata][kafka][consumer_group]", @group_id)
+      event.set("[@metadata][kafka][partition]", record.partition)
+      event.set("[@metadata][kafka][offset]", record.offset)
+      event.set("[@metadata][kafka][key]", record.key)
+      event.set("[@metadata][kafka][timestamp]", record.timestamp)
+    end
+    nil
+  end
+
   def do_poll(consumer)
     records = []
     begin
@@ -471,8 +494,7 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
   def handle_record(record, codec_instance, queue)
     # use + since .to_s on nil/boolean returns a frozen string since ruby 2.7
     codec_instance.decode(+record.value.to_s) do |event|
-      decorate(event)
-      maybe_set_metadata(event, record)
+      decorate(event, record)
       queue << event
     end
   end
@@ -743,6 +765,27 @@ class LogStash::Inputs::Kafka < LogStash::Inputs::Base
                   :topic => topic_id_partition.topic,
                   :partition => topic_id_partition.partition,
                   :kafka_error_message => maybe_error.get)
+    end
+  end
+
+  DECORATE_EVENTS_NONE     = Set[].freeze
+  DECORATE_EVENTS_BASIC    = Set[:headers,:properties].freeze
+  DECORATE_EVENTS_EXTENDED = Set[:headers,:properties,:payload].freeze
+  DECORATE_EVENTS_DEPRECATION_MAP = { 'true' => 'basic', 'false' => 'none' }
+
+  def extract_decorate_events_level(decorate_events_setting)
+    decorate_events = decorate_events_setting
+
+    if DECORATE_EVENTS_DEPRECATION_MAP.include?(decorate_events)
+      canonical_value = DECORATE_EVENTS_DEPRECATION_MAP[decorate_events]
+      logger.warn("Deprecated value `#{decorate_events_setting}` for `decorate_events` option; use `#{canonical_value}` instead.")
+      decorate_events = canonical_value
+    end
+
+    case decorate_events
+    when 'none'     then DECORATE_EVENTS_NONE
+    when 'basic'    then DECORATE_EVENTS_BASIC
+    when 'extended' then DECORATE_EVENTS_EXTENDED
     end
   end
 

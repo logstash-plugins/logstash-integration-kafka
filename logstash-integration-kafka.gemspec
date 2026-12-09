@@ -36,7 +36,7 @@ Gem::Specification.new do |s|
       "integration_plugins" => "logstash-input-kafka,logstash-output-kafka"
   }
 
-  s.platform = RUBY_PLATFORM
+  s.platform = 'java'
 
   # Gem dependencies
   s.add_runtime_dependency "logstash-core-plugin-api", ">= 1.60", "<= 2.99"
