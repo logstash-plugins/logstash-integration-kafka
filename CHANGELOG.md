@@ -1,3 +1,6 @@
+## 12.3.1
+  - Update Jackson to 2.21.9 [#303](https://github.com/logstash-plugins/logstash-integration-kafka/pull/303)
+
 ## 12.3.0
   - Upgrade kafka-clients to 4.3.2 and add settings for SASL/OAUTHBEARER authentication with a client assertion [#285](https://github.com/logstash-plugins/logstash-integration-kafka/pull/285)
     - Add `sasl_oauthbearer_*` settings to the Kafka input and output plugins. They cover the client secret, the scope, and the JWT retriever class
