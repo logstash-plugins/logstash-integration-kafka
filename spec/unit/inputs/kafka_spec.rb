@@ -510,6 +510,112 @@ describe LogStash::Inputs::Kafka do
         expect { subject.maybe_set_metadata(evt, record) }.not_to raise_error
       end
     end
+
+    context "headers_encoding" do
+      # Application properties of an event sent to Azure Event Hubs over AMQP, as its Kafka endpoint delivers them
+      let(:headers) do
+        {
+          'version' => '5402',                  # smallint 2
+          'tenantKey' => 'a104496e666f',        # str8 "Info"
+          'batchTimestamp' => '83000001a0ed093a7b',
+          'name' => '4a6f686e',                 # plain UTF-8 "John"
+          'raw' => 'fffe',                      # neither AMQP nor UTF-8
+        }.map { |key, hex| double(:key => key, :value => [hex].pack('H*').to_java_bytes) }
+      end
+      let(:record) { double(:headers => headers, :topic => "topic", :partition => 0,
+                            :offset => 123456789, :key => "someId", :timestamp => nil ) }
+      let(:event) { LogStash::Event.new('message' => 'Hello') }
+
+      it "defaults to utf8, keeping only the headers whose bytes are valid UTF-8" do
+        subject.register
+        subject.maybe_set_metadata(event, record)
+        expect(event.get("[@metadata][kafka][headers]")).to eq('version' => "T\u0002", 'name' => 'John')
+      end
+
+      context "with amqp" do
+        let(:config) { super().merge('headers_encoding' => 'amqp') }
+
+        it "decodes AMQP primitives and falls back to utf8 for the other headers" do
+          subject.register
+          subject.maybe_set_metadata(event, record)
+          expect(event.get("[@metadata][kafka][headers][version]")).to eq(2)
+          expect(event.get("[@metadata][kafka][headers][tenantKey]")).to eq('Info')
+          expect(event.get("[@metadata][kafka][headers][batchTimestamp]").to_iso8601).to eq('2026-09-29T12:00:00.123Z')
+          expect(event.get("[@metadata][kafka][headers][name]")).to eq('John')
+          expect(event.include?("[@metadata][kafka][headers][raw]")).to be false
+        end
+
+        context "and properties that Event Hubs delivers as plain strings" do
+          let(:headers) do
+            {
+              'message-id' => '616263', # plain UTF-8 "abc", which is also the AMQP short 25187
+              'to' => '5553',           # plain UTF-8 "US", which is also the AMQP smalllong 83
+              'other' => '5553',
+            }.map { |key, hex| double(:key => key, :value => [hex].pack('H*').to_java_bytes) }
+          end
+
+          it "keeps them as strings" do
+            subject.register
+            subject.maybe_set_metadata(event, record)
+            expect(event.get("[@metadata][kafka][headers]")).to eq('message-id' => 'abc', 'to' => 'US', 'other' => 83)
+          end
+        end
+
+        context "and a .NET TimeSpan" do
+          # The described type com.microsoft:timespan with a long: the ticks of 1 day, 2 hours, 3 minutes and 4.5 seconds
+          let(:headers) do
+            hex = '00a316' + 'com.microsoft:timespan'.unpack1('H*') + '81' + [937_845_000_000].pack('q>').unpack1('H*')
+            [double(:key => 'elapsed', :value => [hex].pack('H*').to_java_bytes)]
+          end
+
+          { 'text' => '1.02:03:04.5000000', 'long' => 93784, 'float' => 93784.5 }.each do |format, expected|
+            it "adds #{expected.inspect} with headers_timespan_format => #{format}" do
+              config['headers_timespan_format'] = format
+              subject.register
+              subject.maybe_set_metadata(event, record)
+              expect(event.get("[@metadata][kafka][headers][elapsed]")).to eq(expected)
+              expect(event.get("[@metadata][kafka][headers][elapsed]")).to be_a(expected.class)
+            end
+          end
+
+          it "adds the number of seconds as a float by default" do
+            subject.register
+            subject.maybe_set_metadata(event, record)
+            expect(event.get("[@metadata][kafka][headers][elapsed]")).to eq(93784.5)
+          end
+        end
+      end
+
+      context "with header keys that are not valid field references" do
+        let(:headers) do
+          {
+            'tenant[0]' => 'a104496e666f', # str8 "Info"
+            'name[0]' => '4a6f686e',       # plain UTF-8 "John"
+            '' => '4a6f686e',
+            'name' => '4a6f686e',
+          }.map { |key, hex| double(:key => key, :value => [hex].pack('H*').to_java_bytes) }
+        end
+
+        %w(utf8 amqp).each do |headers_encoding|
+          it "skips them and keeps the other headers with #{headers_encoding}" do
+            config['headers_encoding'] = headers_encoding
+            subject.register
+            expect { subject.maybe_set_metadata(event, record) }.not_to raise_error
+            expect(event.get("[@metadata][kafka][headers]")).to eq('name' => 'John')
+          end
+        end
+      end
+
+      it "rejects unknown values" do
+        config['headers_encoding'] = 'base64'
+        expect { subject.register }.to raise_error LogStash::ConfigurationError
+      end
+
+      it "rejects unknown headers_timespan_format values" do
+        config['headers_timespan_format'] = 'ticks'
+        expect { subject.register }.to raise_error LogStash::ConfigurationError
+      end
+    end
   end
 
   context 'with client_rack' do

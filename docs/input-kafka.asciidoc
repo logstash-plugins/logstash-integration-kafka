@@ -207,6 +207,8 @@ See the https://kafka.apache.org/{kafka_client_doc}/documentation for more detai
 | <<plugins-{type}s-{plugin}-group_id>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-group_instance_id>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-group_protocol>> |<<string,string>>|No
+| <<plugins-{type}s-{plugin}-headers_encoding>> |<<string,string>>|No
+| <<plugins-{type}s-{plugin}-headers_timespan_format>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-heartbeat_interval_ms>> |<<number,number>>|No
 | <<plugins-{type}s-{plugin}-isolation_level>> |<<string,string>>|No
 | <<plugins-{type}s-{plugin}-jaas_path>> |a valid filesystem path|No
@@ -441,7 +443,8 @@ This constraint doesn't apply when configured with `consumer_mode => share_group
   * Accepted values are:
     - `none`: no metadata is added
     - `basic`: record's attributes are added
-    - `extended`: record's attributes, headers are added (limited to headers with values using UTF-8 encoding)
+    - `extended`: record's attributes, headers are added (limited to headers with values using UTF-8 encoding,
+      see <<plugins-{type}s-{plugin}-headers_encoding>>)
     - `false`: deprecated alias for `none`
     - `true`: deprecated alias for `basic`
   * Default value is `none`
@@ -588,6 +591,54 @@ When using `consumer`, the following settings **cannot be configured**:
 =====
 This option is supported only with `consumer_mode => consumer_group`.
 =====
+
+[id="plugins-{type}s-{plugin}-headers_encoding"]
+===== `headers_encoding`
+
+  * Value type is <<string,string>>
+  * Accepted values are:
+    - `utf8`: a header value is added as a string when its bytes are valid UTF-8, otherwise the header is skipped
+    - `amqp`: a header value is first decoded as a single AMQP 1.0 primitive; values that are not one are handled as with `utf8`
+  * Default value is `utf8`
+
+How header values are read into `[@metadata][kafka][headers]` when <<plugins-{type}s-{plugin}-decorate_events>> is `extended`.
+A header is also skipped when its name cannot be used in a field reference, for example `tenant[0]`.
+
+Use `amqp` to consume Azure Event Hubs through its Kafka endpoint when the events are produced over AMQP.
+Event Hubs delivers the application properties of those events as headers holding the AMQP-encoded value,
+type constructor included, so with `utf8` string, timestamp and UUID properties are skipped and numbers arrive as unreadable strings.
+With `amqp` they keep their type: integers and floating point numbers become numbers, booleans become booleans,
+strings, symbols, UUIDs and characters become strings, timestamps become Logstash timestamps, and binary values are kept when they are valid UTF-8.
+The .NET types `DateTimeOffset` and `Uri`, which the Azure SDK sends as described values, become a Logstash timestamp and a string.
+A .NET `TimeSpan` becomes a number of seconds, or the format that <<plugins-{type}s-{plugin}-headers_timespan_format>> selects.
+Other described values, composite (list, map, array) values and decimal values are not decoded.
+
+Event Hubs always delivers the properties `message-id`, `user-id`, `to`, `reply-to`, `content-type`, `content-encoding` and `creation-time`
+as plain strings, so `amqp` does not decode the headers with these names.
+
+NOTE: Any other header that holds plain bytes, for example one written by a Kafka producer, can also be a valid AMQP encoding.
+This applies to short ASCII values: one character from `@` to `D` (`@` is the AMQP `null`, `A` is `true`),
+two characters starting with `P` to `U` (`US` is the AMQP `smalllong` 83),
+three characters starting with a backtick or `a` (`abc` is the AMQP `short` 25187),
+and five characters starting with `p` to `r` (`plain` is the AMQP `uint` 1818323310).
+Only use `amqp` for topics whose headers come from AMQP producers.
+
+[id="plugins-{type}s-{plugin}-headers_timespan_format"]
+===== `headers_timespan_format`
+
+  * Value type is <<string,string>>
+  * Accepted values are:
+    - `text`: the .NET constant format `[-][d.]hh:mm:ss[.fffffff]`
+    - `long`: the whole number of seconds; a fraction of a second is removed
+    - `float`: the number of seconds, with the fraction of a second
+  * Default value is `float`
+
+How a .NET `TimeSpan` header value is added to `[@metadata][kafka][headers]` when <<plugins-{type}s-{plugin}-headers_encoding>> is `amqp`.
+The Azure SDK for .NET sends a `TimeSpan` application property as a number of ticks of 100 nanoseconds.
+
+For example, a `TimeSpan` of 1 day, 2 hours, 3 minutes and 4.5 seconds becomes `1.02:03:04.5000000` with `text`,
+`93784` with `long` and `93784.5` with `float`.
+With `text`, the days and the fraction of a second are present only when they are not zero, so one hour is `01:00:00`.
 
 [id="plugins-{type}s-{plugin}-heartbeat_interval_ms"]
 ===== `heartbeat_interval_ms`
