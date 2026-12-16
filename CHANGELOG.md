@@ -1,3 +1,6 @@
+## 12.4.1
+  - Update Jackson to 2.21.10 [#305](https://github.com/logstash-plugins/logstash-integration-kafka/pull/305)
+
 ## 12.4.0
   - Add `headers_encoding` and `headers_timespan_format` to the Kafka input to decode AMQP-encoded header values, such as the application properties of events read from Azure Event Hubs [#286](https://github.com/logstash-plugins/logstash-integration-kafka/pull/286)
   - Skip a header whose name cannot be used in a field reference, instead of stopping the consumer [#286](https://github.com/logstash-plugins/logstash-integration-kafka/pull/286)
