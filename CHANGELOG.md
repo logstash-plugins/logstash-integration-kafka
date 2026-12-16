@@ -1,3 +1,6 @@
+## 11.8.18
+  - Update Jackson to 2.21.10 [#306](https://github.com/logstash-plugins/logstash-integration-kafka/pull/306)
+
 ## 11.8.17
   - Update Jackson to 2.21.9 [#304](https://github.com/logstash-plugins/logstash-integration-kafka/pull/304)
 
