@@ -70,7 +70,7 @@ dependencies {
         implementation("com.fasterxml.jackson:jackson-bom:${jacksonVersion}")
 
         // remove this when org.apache.kafka:kafka-clients starts pulling the 1.5.7+ version
-        implementation('com.github.luben:zstd-jni:[1.5.7-14,)')
+        implementation('com.github.luben:zstd-jni:[1.6.0-2,)')
         // remove this when kafka-clients pulls snappy-java 1.1.10.10+
         implementation('org.xerial.snappy:snappy-java:[1.1.10.10,)')
         // remove this when kafka-schema-registry-client pulls guava 33.8.0-jre+
