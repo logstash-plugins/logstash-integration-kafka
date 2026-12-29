@@ -71,8 +71,8 @@ dependencies {
 
         // remove this when org.apache.kafka:kafka-clients starts pulling the 1.5.7+ version
         implementation('com.github.luben:zstd-jni:[1.6.0-2,)')
-        // remove this when kafka-clients pulls snappy-java 1.1.10.10+
-        implementation('org.xerial.snappy:snappy-java:[1.1.10.10,)')
+        // remove this when kafka-clients pulls snappy-java 1.1.10.13+
+        implementation('org.xerial.snappy:snappy-java:[1.1.10.13,)')
         // remove this when kafka-schema-registry-client pulls guava 33.8.0-jre+
         implementation('com.google.guava:guava:33.8.0-jre')
     }
@@ -82,8 +82,8 @@ dependencies {
     }
 
     implementation "org.apache.kafka:kafka-clients:${apacheKafkaVersion}"
-    // remove this when kafka-clients pulls 1.11.4+
-    implementation('at.yawk.lz4:lz4-java:[1.11.4,)')
+    // remove this when kafka-clients pulls lz4-java 1.17.1+
+    implementation('at.yawk.lz4:lz4-java:[1.17.1,)')
 
     constraints {
         implementation("org.apache.commons:commons-compress:1.28.0")

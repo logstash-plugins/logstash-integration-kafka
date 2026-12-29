@@ -1,3 +1,6 @@
+## 11.8.19
+  - Require `lz4-java` 1.17.1 and `snappy-java` 1.1.10.13 or later [#308](https://github.com/logstash-plugins/logstash-integration-kafka/pull/308)
+
 ## 11.8.18
   - Update Jackson to 2.21.10 [#306](https://github.com/logstash-plugins/logstash-integration-kafka/pull/306)
 
