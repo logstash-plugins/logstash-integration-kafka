@@ -1,3 +1,6 @@
+## 12.4.2
+  - Require `httpclient5` 5.6.6, `lz4-java` 1.17.1 and `snappy-java` 1.1.10.13 or later [#307](https://github.com/logstash-plugins/logstash-integration-kafka/pull/307)
+
 ## 12.4.1
   - Update Jackson to 2.21.10 [#305](https://github.com/logstash-plugins/logstash-integration-kafka/pull/305)
 
